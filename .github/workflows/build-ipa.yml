@@ -1,0 +1,60 @@
+name: Build unsigned IPA
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Unsigned device IPA
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      # The real Spotify client ID is added to the IPA locally, so it never lands on GitHub.
+      - name: Placeholder Spotify config
+        run: cp DriveVerse/Resources/Secrets.example.plist DriveVerse/Resources/Secrets.plist
+
+      # Bundle IDs are unique per Apple team and the upstream prefix belongs to its author.
+      - name: Derive a bundle ID prefix from the repo owner
+        run: |
+          OWNER="$(echo "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9\n-' '-')"
+          echo "BUNDLE_ID_PREFIX=com.$OWNER" >> "$GITHUB_ENV"
+
+      - name: Archive for device without code signing
+        run: >-
+          xcodebuild archive
+          -project DriveVerse.xcodeproj
+          -scheme DriveVerse
+          -configuration Release
+          -sdk iphoneos
+          -destination 'generic/platform=iOS'
+          -archivePath "$RUNNER_TEMP/DriveVerse.xcarchive"
+          BUNDLE_ID_PREFIX="$BUNDLE_ID_PREFIX"
+          CODE_SIGNING_ALLOWED=NO
+          CODE_SIGNING_REQUIRED=NO
+          CODE_SIGN_IDENTITY=""
+
+      - name: Package IPA
+        run: |
+          APP="$RUNNER_TEMP/DriveVerse.xcarchive/Products/Applications/DriveVerse.app"
+          test -d "$APP/PlugIns/DriveVerseWidgets.appex"
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$APP" "$RUNNER_TEMP/ipa/Payload/"
+          (cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/DriveVerse-unsigned.ipa" Payload)
+          lipo -info "$APP/DriveVerse"
+          unzip -l DriveVerse-unsigned.ipa | tail -n 25
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: DriveVerse-unsigned-ipa
+          path: DriveVerse-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
