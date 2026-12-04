@@ -2,6 +2,16 @@ name: Build unsigned IPA
 
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        description: macOS runner label (the arm64 pool can be capacity-constrained)
+        type: choice
+        default: macos-26-intel
+        options:
+          - macos-26-intel
+          - macos-15-intel
+          - macos-26
+          - macos-15
 
 permissions:
   contents: read
@@ -9,12 +19,15 @@ permissions:
 jobs:
   build:
     name: Unsigned device IPA
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner }}
     steps:
       - uses: actions/checkout@v5
 
-      - name: Show toolchain
+      # macOS 15 images default to Xcode 16.4, which has no iOS 26 SDK.
+      - name: Select the newest Xcode 26
         run: |
+          XCODE="$(ls -d /Applications/Xcode_26*.app | tail -n 1)"
+          sudo xcode-select -s "$XCODE/Contents/Developer"
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
 
